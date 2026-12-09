@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Transcription</title>
+<style>
+  body{font-family:Arial,sans-serif;max-width:700px;margin:40px auto;padding:0 16px}
+  button{padding:12px 24px;font-size:16px;border:0;border-radius:8px;background:#4f46e5;color:#fff;cursor:pointer}
+  button.stop{background:#dc2626}
+  #status{margin:12px 0;color:#555;font-size:14px}
+  #live{min-height:30px;color:#888;margin:8px 0}
+  #final{border:1px solid #ddd;border-radius:8px;padding:12px;min-height:120px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+  <h2>🎤 Live Transcription (Hindi + English)</h2>
+  <button id="btn">Start</button>
+  <a href="dashboard.html">View history</a>
+  <div id="status">Ready</div>
+  <div id="live"></div>
+  <h4>Transcript</h4>
+  <div id="final"></div>
+
+<script>
+let ws, ctx, proc, stream, running = false;
+const btn = document.getElementById("btn");
+const live = document.getElementById("live");
+const finalBox = document.getElementById("final");
+const statusEl = document.getElementById("status");
+
+function setStatus(t) { statusEl.textContent = t; console.log(t); }
+
+// Convert browser audio (usually 48kHz float) to 16kHz 16-bit PCM
+function toPCM16(float32, inRate) {
+  const ratio = inRate / 16000;
+  const len = Math.floor(float32.length / ratio);
+  const out = new Int16Array(len);
+  for (let i = 0; i < len; i++) {
+    const s = Math.max(-1, Math.min(1, float32[Math.floor(i * ratio)]));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out.buffer;
+}
+
+async function start() {
+  try {
+    setStatus("Requesting microphone...");
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    setStatus("Microphone blocked: " + err.message);
+    alert("Please allow microphone access and try again.");
+    return;
+  }
+
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/transcribe`);
+
+  ws.onopen = async () => {
+    setStatus("Connected. Speak now...");
+    ctx = new AudioContext();
+    await ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (ev) => {
+      if (ws.readyState === 1) {
+        ws.send(toPCM16(ev.inputBuffer.getChannelData(0), ctx.sampleRate));
+      }
+    };
+    src.connect(proc);
+    proc.connect(ctx.destination);
+  };
+
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "error") {
+      setStatus("Server error: " + m.text);
+      return;
+    }
+    if (m.type === "interim") {
+      live.textContent = m.text;
+    } else if (m.type === "final") {
+      live.textContent = "";
+      finalBox.textContent += m.text + " ";
+    }
+  };
+
+  ws.onerror = () => setStatus("WebSocket error. Check the server terminal.");
+  ws.onclose = () => { setStatus("Connection closed"); stop(); };
+
+  running = true;
+  btn.textContent = "Stop";
+  btn.className = "stop";
+}
+
+function stop() {
+  if (!running) return;
+  running = false;
+  if (proc) proc.disconnect();
+  if (ctx) ctx.close();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (ws && ws.readyState <= 1) ws.close();
+  btn.textContent = "Start";
+  btn.className = "";
+}
+
+btn.onclick = () => (running ? stop() : start());
+</script>
+</body>
+</html>

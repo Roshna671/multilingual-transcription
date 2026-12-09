@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Transcription History</title>
+<style>
+  body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 16px}
+  table{width:100%;border-collapse:collapse;margin-top:16px}
+  th,td{border:1px solid #ddd;padding:8px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6}
+  button{padding:6px 12px;border:0;border-radius:6px;cursor:pointer;color:#fff;margin-right:4px}
+  .edit{background:#4f46e5}.del{background:#dc2626}.save{background:#16a34a}
+  textarea{width:100%;box-sizing:border-box}
+  .add{display:flex;gap:8px;margin-top:16px}
+  .add input{flex:1;padding:8px}
+</style>
+</head>
+<body>
+  <h2>📋 Transcription History</h2>
+  <a href="/">← Back to recorder</a>
+
+  <div class="add">
+    <input id="newText" placeholder="Add a transcription manually">
+    <button class="save" onclick="addItem()">Add</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Text</th><th>Language</th><th>Created</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+<script>
+const JSON_HDR = { "Content-Type": "application/json" };
+
+function cell(v) {
+  const td = document.createElement("td");
+  td.textContent = v;
+  return td;
+}
+function btn(label, cls) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.className = cls;
+  return b;
+}
+
+function makeRow(t) {
+  const tr = document.createElement("tr");
+  const textTd = cell(t.text);
+  const actTd = document.createElement("td");
+  const editBtn = btn("Edit", "edit");
+  const delBtn = btn("Delete", "del");
+
+  editBtn.onclick = async () => {
+    if (editBtn.textContent === "Edit") {
+      const ta = document.createElement("textarea");
+      ta.value = t.text;
+      ta.rows = 3;
+      textTd.textContent = "";
+      textTd.appendChild(ta);
+      editBtn.textContent = "Save";
+      editBtn.className = "save";
+    } else {
+      const val = textTd.querySelector("textarea").value;
+      await fetch(`/transcriptions/${t.id}`, {
+        method: "PUT", headers: JSON_HDR, body: JSON.stringify({ text: val })
+      });
+      load();
+    }
+  };
+
+  delBtn.onclick = async () => {
+    if (confirm("Delete this transcription?")) {
+      await fetch(`/transcriptions/${t.id}`, { method: "DELETE" });
+      load();
+    }
+  };
+
+  actTd.append(editBtn, delBtn);
+  tr.append(cell(t.id), textTd, cell(t.language),
+            cell(new Date(t.created_at).toLocaleString()), actTd);
+  return tr;
+}
+
+async function load() {
+  const res = await fetch("/transcriptions");
+  const data = await res.json();
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  data.forEach(t => tbody.appendChild(makeRow(t)));
+}
+
+async function addItem() {
+  const input = document.getElementById("newText");
+  if (!input.value.trim()) return;
+  await fetch("/transcriptions", {
+    method: "POST", headers: JSON_HDR,
+    body: JSON.stringify({ text: input.value.trim() })
+  });
+  input.value = "";
+  load();
+}
+
+load();
+</script>
+</body>
+</html>
