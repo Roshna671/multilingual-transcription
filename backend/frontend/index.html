@@ -21,6 +21,9 @@
   <div id="live"></div>
   <h4>Transcript</h4>
   <div id="final"></div>
+  <button id="clearBtn" onclick="clearTranscript()">
+    Clear Transcript
+</button>
 
 <script>
 let ws, ctx, proc, stream, running = false;
@@ -30,7 +33,11 @@ const finalBox = document.getElementById("final");
 const statusEl = document.getElementById("status");
 
 function setStatus(t) { statusEl.textContent = t; console.log(t); }
-
+function clearTranscript() {
+    finalBox.innerText = "";
+    live.innerText = "";
+    setStatus("Transcript cleared");
+}
 // Convert browser audio (usually 48kHz float) to 16kHz 16-bit PCM
 function toPCM16(float32, inRate) {
   const ratio = inRate / 16000;
